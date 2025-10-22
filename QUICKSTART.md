@@ -2,6 +2,8 @@
 
 Get started with FetchMedium in 5 minutes!
 
+**Important:** FetchMedium uses a headless Chrome browser to fetch complete Medium articles (not just previews). Make sure you have Google Chrome or Chromium installed on your system.
+
 ## 1. Installation
 
 ```bash

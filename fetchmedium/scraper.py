@@ -1,11 +1,20 @@
-"""Medium article scraper module."""
+"""Medium article scraper module with full content support."""
 
 import re
-import requests
+import time
 from bs4 import BeautifulSoup
-from typing import Dict, List, Optional
+from typing import List, Optional
 from dataclasses import dataclass
 from urllib.parse import urljoin
+
+from selenium import webdriver
+from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.common.exceptions import TimeoutException
+from webdriver_manager.chrome import ChromeDriverManager
 
 
 @dataclass
@@ -23,19 +32,50 @@ class MediumArticle:
 
 
 class MediumScraper:
-    """Scraper for Medium articles."""
+    """Scraper for Medium articles using headless browser for full content."""
 
-    def __init__(self):
-        self.session = requests.Session()
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
-                          'AppleWebKit/537.36 (KHTML, like Gecko) '
-                          'Chrome/120.0.0.0 Safari/537.36'
-        })
+    def __init__(self, headless: bool = True):
+        """
+        Initialize the scraper with Selenium WebDriver.
+
+        Args:
+            headless: Run browser in headless mode (default: True)
+        """
+        self.headless = headless
+        self.driver = None
+
+    def _init_driver(self):
+        """Initialize the Chrome WebDriver."""
+        if self.driver is not None:
+            return
+
+        chrome_options = Options()
+        if self.headless:
+            chrome_options.add_argument('--headless=new')
+        chrome_options.add_argument('--no-sandbox')
+        chrome_options.add_argument('--disable-dev-shm-usage')
+        chrome_options.add_argument('--disable-blink-features=AutomationControlled')
+        chrome_options.add_argument('--user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
+
+        # Disable images for faster loading (we'll get them from HTML if needed)
+        prefs = {
+            'profile.managed_default_content_settings.images': 2
+        }
+        chrome_options.add_experimental_option('prefs', prefs)
+
+        service = Service(ChromeDriverManager().install())
+        self.driver = webdriver.Chrome(service=service, options=chrome_options)
+        self.driver.set_page_load_timeout(30)
+
+    def _close_driver(self):
+        """Close the WebDriver."""
+        if self.driver:
+            self.driver.quit()
+            self.driver = None
 
     def fetch_article(self, url: str, include_images: bool = True) -> MediumArticle:
         """
-        Fetch and parse a Medium article.
+        Fetch and parse a Medium article with full content.
 
         Args:
             url: Medium article URL
@@ -45,46 +85,100 @@ class MediumScraper:
             MediumArticle object with parsed content
 
         Raises:
-            requests.RequestException: If fetching fails
+            TimeoutException: If page load times out
             ValueError: If parsing fails
         """
-        # Fetch the page
-        response = self.session.get(url, timeout=30)
-        response.raise_for_status()
+        try:
+            # Initialize driver
+            self._init_driver()
 
-        # Parse HTML
-        soup = BeautifulSoup(response.text, 'lxml')
+            # Navigate to the URL
+            self.driver.get(url)
 
-        # Extract article data
-        title = self._extract_title(soup)
-        subtitle = self._extract_subtitle(soup)
-        author = self._extract_author(soup)
-        published_date = self._extract_date(soup)
-        reading_time = self._extract_reading_time(soup)
+            # Wait for the article to load
+            try:
+                WebDriverWait(self.driver, 10).until(
+                    EC.presence_of_element_located((By.TAG_NAME, 'article'))
+                )
+            except TimeoutException:
+                # Some articles might not use <article> tag, so continue anyway
+                pass
 
-        # Extract content
-        content_html, content_text = self._extract_content(soup)
+            # Scroll down multiple times to load lazy content
+            self._scroll_to_load_content()
 
-        # Extract images if requested
-        images = []
-        if include_images:
-            images = self._extract_images(soup, url)
+            # Give it a moment to settle
+            time.sleep(2)
 
-        return MediumArticle(
-            url=url,
-            title=title or "Untitled Article",
-            subtitle=subtitle,
-            author=author,
-            published_date=published_date,
-            content_html=content_html,
-            content_text=content_text,
-            images=images,
-            reading_time=reading_time
-        )
+            # Get the fully rendered page source
+            page_source = self.driver.page_source
+
+            # Parse with BeautifulSoup
+            soup = BeautifulSoup(page_source, 'lxml')
+
+            # Extract article data
+            title = self._extract_title(soup)
+            subtitle = self._extract_subtitle(soup)
+            author = self._extract_author(soup)
+            published_date = self._extract_date(soup)
+            reading_time = self._extract_reading_time(soup)
+
+            # Extract content
+            content_html, content_text = self._extract_content(soup)
+
+            # Extract images if requested
+            images = []
+            if include_images:
+                images = self._extract_images(soup, url)
+
+            return MediumArticle(
+                url=url,
+                title=title or "Untitled Article",
+                subtitle=subtitle,
+                author=author,
+                published_date=published_date,
+                content_html=content_html,
+                content_text=content_text,
+                images=images,
+                reading_time=reading_time
+            )
+
+        finally:
+            # Always close the driver
+            self._close_driver()
+
+    def _scroll_to_load_content(self):
+        """Scroll down the page multiple times to trigger lazy loading."""
+        # Get initial page height
+        last_height = self.driver.execute_script("return document.body.scrollHeight")
+
+        scroll_attempts = 0
+        max_scrolls = 5
+
+        while scroll_attempts < max_scrolls:
+            # Scroll down to bottom
+            self.driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
+
+            # Wait for content to load
+            time.sleep(1.5)
+
+            # Calculate new scroll height
+            new_height = self.driver.execute_script("return document.body.scrollHeight")
+
+            # If height hasn't changed, we've reached the end
+            if new_height == last_height:
+                break
+
+            last_height = new_height
+            scroll_attempts += 1
+
+        # Scroll back to top
+        self.driver.execute_script("window.scrollTo(0, 0);")
+        time.sleep(0.5)
 
     def _extract_title(self, soup: BeautifulSoup) -> Optional[str]:
         """Extract article title."""
-        # Try multiple selectors
+        # Try multiple selectors specific to Medium
         selectors = [
             ('h1', {}),
             ('meta', {'property': 'og:title'}),
@@ -96,17 +190,28 @@ class MediumScraper:
             element = soup.find(tag, attrs)
             if element:
                 if tag == 'meta':
-                    return element.get('content', '').strip()
-                return element.get_text().strip()
+                    title = element.get('content', '').strip()
+                else:
+                    title = element.get_text().strip()
+
+                # Clean up Medium's title format
+                if ' | ' in title:
+                    title = title.split(' | ')[0].strip()
+                if ' — ' in title:
+                    title = title.split(' — ')[0].strip()
+
+                return title
 
         return None
 
     def _extract_subtitle(self, soup: BeautifulSoup) -> Optional[str]:
         """Extract article subtitle."""
-        # Try h2 near the title or meta description
-        subtitle = soup.find('h2', class_=re.compile('subtitle|description', re.I))
-        if subtitle:
-            return subtitle.get_text().strip()
+        # Medium often uses h2 for subtitles right after h1
+        h1 = soup.find('h1')
+        if h1:
+            h2 = h1.find_next('h2')
+            if h2:
+                return h2.get_text().strip()
 
         # Try meta description
         meta_desc = soup.find('meta', {'name': 'description'})
@@ -117,20 +222,33 @@ class MediumScraper:
 
     def _extract_author(self, soup: BeautifulSoup) -> Optional[str]:
         """Extract article author."""
-        # Try meta tags
-        author_meta = soup.find('meta', {'name': 'author'})
-        if author_meta:
-            return author_meta.get('content', '').strip()
+        # Try multiple Medium-specific selectors
+        selectors = [
+            {'name': 'author'},  # meta tag
+            {'property': 'author'},  # meta tag
+        ]
 
-        # Try article author link
+        for attrs in selectors:
+            author_meta = soup.find('meta', attrs)
+            if author_meta:
+                return author_meta.get('content', '').strip()
+
+        # Try finding author link
         author_link = soup.find('a', {'rel': 'author'})
         if author_link:
             return author_link.get_text().strip()
 
-        # Try data-* attributes
-        author_elem = soup.find(attrs={'data-testid': 'authorName'})
+        # Try data-* attributes (Medium uses these)
+        author_elem = soup.find(attrs={'data-testid': re.compile('authorName', re.I)})
         if author_elem:
             return author_elem.get_text().strip()
+
+        # Try finding in page structure
+        author_text = soup.find(string=re.compile(r'Written by|By ', re.I))
+        if author_text:
+            match = re.search(r'(?:Written by|By)\s+([^·\n]+)', author_text)
+            if match:
+                return match.group(1).strip()
 
         return None
 
@@ -153,7 +271,9 @@ class MediumScraper:
         # Medium usually shows reading time
         reading_time = soup.find(string=re.compile(r'\d+\s*min\s*read', re.I))
         if reading_time:
-            return reading_time.strip()
+            match = re.search(r'\d+\s*min\s*read', reading_time, re.I)
+            if match:
+                return match.group(0).strip()
 
         return None
 
@@ -164,24 +284,39 @@ class MediumScraper:
         Returns:
             Tuple of (html_content, text_content)
         """
-        # Find article content
+        # Find article content - Medium uses <article> tag
         article = soup.find('article')
+
         if not article:
             # Fallback to main content area
-            article = soup.find('main') or soup.find('div', class_=re.compile('article|content', re.I))
+            article = soup.find('main')
 
         if not article:
-            raise ValueError("Could not find article content")
+            # Last resort: look for large content div
+            article = soup.find('div', class_=re.compile('article|content|post', re.I))
+
+        if not article:
+            raise ValueError("Could not find article content. The page structure may have changed.")
+
+        # Clone the article to avoid modifying original
+        article_copy = BeautifulSoup(str(article), 'lxml')
 
         # Remove unwanted elements
-        for element in article.find_all(['script', 'style', 'nav', 'aside', 'header', 'footer']):
+        for element in article_copy.find_all(['script', 'style', 'nav', 'aside', 'footer', 'iframe']):
             element.decompose()
 
-        # Get HTML content
-        content_html = str(article)
+        # Remove navigation/UI elements commonly found in Medium articles
+        for element in article_copy.find_all(attrs={'class': re.compile('response|toolbar|follow|subscribe', re.I)}):
+            element.decompose()
+
+        # Get all paragraph and heading content
+        content_elements = article_copy.find_all(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote', 'pre'])
+
+        # Build clean HTML content
+        content_html = ''.join(str(elem) for elem in content_elements)
 
         # Get text content
-        content_text = article.get_text(separator=' ', strip=True)
+        content_text = article_copy.get_text(separator=' ', strip=True)
         # Clean up excessive whitespace
         content_text = re.sub(r'\s+', ' ', content_text)
 
@@ -194,10 +329,23 @@ class MediumScraper:
 
         if article:
             for img in article.find_all('img'):
-                src = img.get('src') or img.get('data-src')
-                if src:
+                # Medium uses various attributes for images
+                src = (
+                    img.get('src') or
+                    img.get('data-src') or
+                    img.get('data-lazy-src') or
+                    img.get('srcset', '').split(',')[0].split()[0]  # Get first from srcset
+                )
+
+                if src and src.startswith('http'):
+                    images.append(src)
+                elif src:
                     # Convert relative URLs to absolute
                     absolute_url = urljoin(base_url, src)
                     images.append(absolute_url)
 
-        return images
+        return list(set(images))  # Remove duplicates
+
+    def __del__(self):
+        """Cleanup when object is destroyed."""
+        self._close_driver()

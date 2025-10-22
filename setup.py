@@ -35,6 +35,8 @@ setup(
         "python-dotenv>=1.0.0",
         "lxml>=5.0.0",
         "Pillow>=10.2.0",
+        "selenium>=4.15.0",
+        "webdriver-manager>=4.0.0",
     ],
     entry_points={
         "console_scripts": [

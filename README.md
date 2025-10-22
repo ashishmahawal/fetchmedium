@@ -19,12 +19,13 @@ A powerful CLI tool to fetch, save, and summarize Medium articles with AI. Trans
 
 - Python 3.8 or higher
 - pip package manager
+- Google Chrome or Chromium browser (automatically managed by webdriver-manager)
 
 ### Install from source
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/fetchmedium.git
+git clone https://github.com/ashishmahawal/fetchmedium.git
 cd fetchmedium
 
 # Install dependencies
@@ -32,16 +33,20 @@ pip install -r requirements.txt
 
 # Install the package
 pip install -e .
+
+# Note: Chrome WebDriver will be automatically downloaded on first use
 ```
 
 ### Dependencies
 
 The tool uses these main libraries:
 - `click` - CLI framework
-- `requests` & `beautifulsoup4` - Web scraping
+- `selenium` & `beautifulsoup4` - Full article scraping with headless browser
 - `weasyprint` - PDF generation
 - `anthropic` - AI summarization
 - `rich` - Beautiful terminal output
+
+**Note:** The tool uses Selenium with Chrome in headless mode to fetch complete article content (not just previews). The Chrome WebDriver is automatically downloaded and managed by `webdriver-manager`.
 
 ## Setup
 
@@ -195,12 +200,13 @@ Output: Smaller PDF without images for faster reading
 
 ## How It Works
 
-1. **Scraping**: The tool fetches the Medium article and extracts:
-   - Title and subtitle
-   - Author and publication date
-   - Article content (HTML and text)
-   - Images (if requested)
-   - Metadata
+1. **Full Content Scraping**: Uses Selenium with headless Chrome to fetch complete articles:
+   - Renders JavaScript to get full content (not just previews)
+   - Scrolls through the page to load lazy-loaded content
+   - Extracts title, subtitle, author, and publication date
+   - Captures complete article content (HTML and text)
+   - Downloads images (if requested)
+   - Retrieves all metadata
 
 2. **PDF Generation**: Creates a beautifully formatted PDF with:
    - Professional typography
