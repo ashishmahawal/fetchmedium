@@ -29,6 +29,8 @@ class MediumArticle:
     content_text: str
     images: List[str]
     reading_time: Optional[str]
+    is_paywalled: bool = False
+    paywall_message: Optional[str] = None
 
 
 class MediumScraper:
@@ -123,6 +125,9 @@ class MediumScraper:
             published_date = self._extract_date(soup)
             reading_time = self._extract_reading_time(soup)
 
+            # Check for paywall
+            is_paywalled, paywall_message = self._detect_paywall(soup)
+
             # Extract content
             content_html, content_text = self._extract_content(soup)
 
@@ -140,7 +145,9 @@ class MediumScraper:
                 content_html=content_html,
                 content_text=content_text,
                 images=images,
-                reading_time=reading_time
+                reading_time=reading_time,
+                is_paywalled=is_paywalled,
+                paywall_message=paywall_message
             )
 
         finally:
@@ -310,13 +317,29 @@ class MediumScraper:
             element.decompose()
 
         # Get all paragraph and heading content
-        content_elements = article_copy.find_all(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote', 'pre'])
+        # Medium uses data-selectable-paragraph attribute for actual content
+        selectable_paragraphs = article_copy.find_all(attrs={'data-selectable-paragraph': ''})
+
+        if selectable_paragraphs:
+            # Filter out non-content elements (buttons, etc.)
+            content_elements = [
+                elem for elem in selectable_paragraphs
+                if elem.name in ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'figcaption']
+            ]
+        else:
+            # Fallback to traditional approach
+            content_elements = article_copy.find_all(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote', 'pre'])
 
         # Build clean HTML content
         content_html = ''.join(str(elem) for elem in content_elements)
 
-        # Get text content
-        content_text = article_copy.get_text(separator=' ', strip=True)
+        # Get text content from selectable paragraphs or full article
+        if selectable_paragraphs:
+            text_parts = [elem.get_text(strip=True) for elem in selectable_paragraphs if elem.get_text(strip=True)]
+            content_text = ' '.join(text_parts)
+        else:
+            content_text = article_copy.get_text(separator=' ', strip=True)
+
         # Clean up excessive whitespace
         content_text = re.sub(r'\s+', ' ', content_text)
 
@@ -345,6 +368,49 @@ class MediumScraper:
                     images.append(absolute_url)
 
         return list(set(images))  # Remove duplicates
+
+    def _detect_paywall(self, soup: BeautifulSoup) -> tuple[bool, Optional[str]]:
+        """
+        Detect if the article is behind a paywall.
+
+        Returns:
+            Tuple of (is_paywalled, paywall_message)
+        """
+        # Check for "Member-only story" indicator
+        member_only = soup.find(string=re.compile(r'Member-only story', re.I))
+        if member_only:
+            return True, "This is a member-only story on Medium."
+
+        # Check JSON-LD schema data
+        schema_script = soup.find('script', {'type': 'application/ld+json'})
+        if schema_script:
+            try:
+                import json
+                schema_data = json.loads(schema_script.string)
+                if isinstance(schema_data, dict):
+                    if schema_data.get('isAccessibleForFree') == False:
+                        return True, "This article requires a Medium membership to read in full."
+            except (json.JSONDecodeError, AttributeError):
+                pass
+
+        # Check for paywall message text
+        paywall_text = soup.find(string=re.compile(r'available to.*members only', re.I))
+        if paywall_text:
+            # Try to extract the full message
+            parent = paywall_text.find_parent()
+            if parent:
+                message = parent.get_text(strip=True)
+                return True, message
+
+        # Check for metered content class
+        metered_content = soup.find(class_=re.compile('meteredContent', re.I))
+        if metered_content:
+            # Check if there's very little content (indicates paywall)
+            paragraphs = soup.find_all('p', class_=re.compile('pw-post-body-paragraph', re.I))
+            if len(paragraphs) < 5:  # Arbitrary threshold
+                return True, "This article appears to have limited free content (Member paywall detected)."
+
+        return False, None
 
     def __del__(self):
         """Cleanup when object is destroyed."""

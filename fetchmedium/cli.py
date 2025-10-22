@@ -145,6 +145,18 @@ def main(url, output, summarize, both, no_images, font_size, margin, summary_sty
         console.print(info_table)
         console.print("\n")
 
+        # Display paywall warning if detected
+        if article.is_paywalled:
+            console.print(Panel(
+                f"[yellow]⚠️  Paywall Detected[/yellow]\n\n"
+                f"{article.paywall_message}\n\n"
+                f"[dim]Note: Only the preview/free portion of this article can be extracted. "
+                f"For full access, you'll need a Medium membership or the author may need to share a friend link.[/dim]",
+                border_style="yellow",
+                title="[bold yellow]Limited Content[/bold yellow]"
+            ))
+            console.print("\n")
+
         # Step 2: Generate PDF if requested
         if generate_pdf:
             with Progress(

@@ -8,10 +8,24 @@ A powerful CLI tool to fetch, save, and summarize Medium articles with AI. Trans
 - **Beautiful PDFs**: Generate professionally styled PDFs with customizable formatting
 - **AI Summaries**: Get intelligent summaries using Claude AI
 - **Console Display**: Read summaries directly in your terminal with beautiful formatting
+- **Paywall Detection**: Automatically detects member-only articles and warns you
 - **Image Support**: Include or exclude images based on your needs
 - **Custom Styling**: Adjust font size, margins, and more
 - **Reading Time**: Automatic reading time calculation
 - **Flexible Output**: Save to current directory or specify custom locations
+
+## ⚠️ Important Limitation
+
+**Medium Paywall**: This tool can only extract content that Medium makes publicly available. For member-only articles (articles behind Medium's paywall), only the preview/teaser content will be extracted. The tool will detect paywalled articles and display a clear warning.
+
+**Works best with:**
+- Free/public Medium articles
+- Articles shared via "friend links"
+- Your own Medium drafts/stories
+
+**Limited content for:**
+- Member-only articles (shows preview only)
+- Paywalled content
 
 ## Installation
 
@@ -263,12 +277,29 @@ If you get "API key not found" error:
 2. Verify `ANTHROPIC_API_KEY` is set correctly
 3. Try passing the key directly with `--api-key`
 
-### Article Not Found
+### Paywalled Articles (Member-Only Content)
 
-Some Medium articles may be behind paywalls or have restricted access:
-- Try opening the article in your browser first
-- Some articles may require a Medium subscription
-- Friend links often work better than paywalled articles
+**Important:** Medium has member-only articles that are behind a paywall. FetchMedium will detect these and extract only the available preview content.
+
+**What happens with paywalled articles:**
+- The tool will display a clear warning that the article is member-only
+- Only the preview/free portion will be saved to PDF or summarized
+- Full content requires a Medium membership
+
+**Solutions:**
+1. **Medium Membership**: Subscribe to Medium to access member-only content
+2. **Friend Links**: Ask the author for a "friend link" (these bypass the paywall)
+3. **Free Articles**: Look for the article on the author's personal blog or other platforms
+
+**How to identify paywalled articles:**
+- Look for "Member-only story" badge on Medium
+- FetchMedium will automatically detect and warn you
+- The tool shows exactly what limitation exists
+
+The tool works perfectly for:
+- Free/public Medium articles
+- Articles shared via friend links
+- Stories published on custom domains
 
 ## Contributing
 
