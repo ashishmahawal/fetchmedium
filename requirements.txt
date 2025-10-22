@@ -1,0 +1,9 @@
+click>=8.1.7
+requests>=2.31.0
+beautifulsoup4>=4.12.3
+weasyprint>=60.0
+anthropic>=0.25.0
+rich>=13.7.0
+python-dotenv>=1.0.0
+lxml>=5.0.0
+Pillow>=10.2.0
